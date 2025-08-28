@@ -1,0 +1,13 @@
+{
+  "service": "CRM",
+  "widgets": [
+    {
+      "name": "Import Meetings",
+      "location": "webtab",
+      "url": "app/widget.html",
+      "display_name": "Import Meetings",
+      "description": "Import meetings from CSV",
+      "icon": "icon.png"
+    }
+  ]
+}

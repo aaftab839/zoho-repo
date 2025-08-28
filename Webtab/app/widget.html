@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Import Meetings via CSV</title>
+  <script src="https://live.zwidgets.com/js-sdk/1.2/ZohoEmbededAppSDK.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 30px; }
+    .container { max-width: 500px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px; background: #fafafa; }
+    h2 { text-align: center; }
+    .status { margin-top: 20px; }
+    button { margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>Import Meetings (CSV)</h2>
+    <form id="importForm">
+      <label for="csvFile">Select CSV file:</label><br>
+      <input type="file" id="csvFile" name="csvFile" accept=".csv" required><br>
+      <button type="submit">Import</button>
+    </form>
+    <div class="status" id="status"></div>
+    <button id="downloadFailed" disabled>Download Failed Imports</button>
+  </div>
+   
+  <script>
+   
+    const form = document.getElementById('importForm');
+    const statusDiv = document.getElementById('status');
+    const downloadBtn = document.getElementById('downloadFailed');
+    let failedRecords = [];
+
+    // Initialize Zoho Widget
+    ZOHO.embeddedApp.init();
+
+    form.addEventListener('submit', function(e) {
+      e.preventDefault();
+      const fileInput = document.getElementById('csvFile');
+      if (!fileInput.files.length) return;
+      statusDiv.textContent = 'Importing...';
+      downloadBtn.disabled = true;
+      failedRecords = [];
+
+      // Read and parse CSV in browser
+      Papa.parse(fileInput.files[0], {
+        header: true,
+        skipEmptyLines: true,
+        complete: function(results) {
+          const data = results.data;
+          let successCount = 0;
+          let failedCount = 0;
+          let promises = data.map(row => {
+            // Prepare APIData for Zoho CRM
+            const apiData = {
+              Event_Title: row.Event_Title,
+              Meeting_Venue__s: row.Meeting_Venue__s,
+              Start_DateTime: row.Start_DateTime,
+              End_DateTime: row.End_DateTime,
+              Check_In_Status: "PLANNED",
+              All_day: false,
+              Participants: []
+            };
+            console.log('Sending to Zoho Meetings:', apiData);
+            return ZOHO.CRM.API.insertRecord({
+              Entity: "Events",
+              APIData: apiData
+            }).then(function(response) {
+              console.log('API Response:', response);
+              if (response.data && response.data[0].code === "SUCCESS") {
+                successCount++;
+              } else {
+                failedCount++;
+                failedRecords.push({
+                  Title: row.Title,
+                  Meeting_Venue: row.Meeting_Venue,
+                  From: row.From,
+                  To: row.To,
+                  Error: response.data[0].message || "Unknown error"
+                });
+              }
+            }).catch(function(err) {
+              console.log('API Error:', err);
+              failedCount++;
+              failedRecords.push({
+                Title: row.Title,
+                Meeting_Venue: row.Meeting_Venue,
+                From: row.From,
+                To: row.To,
+                Error: err.message || "API error"
+              });
+            });
+          });
+
+          Promise.all(promises).then(function() {
+            statusDiv.innerHTML = `<b>Imported:</b> ${successCount}<br><b>Failed:</b> ${failedCount}`;
+            downloadBtn.disabled = failedRecords.length === 0;
+          });
+        }
+      });
+    });
+
+    downloadBtn.addEventListener('click', function() {
+      if (!failedRecords.length) return;
+      // Convert failedRecords to CSV
+      let csv = 'Subject,Date,Time,Error\n';
+      failedRecords.forEach(r => {
+        csv += `${r.Subject},${r.Date},${r.Time},${r.Error}\n`;
+      });
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'failed_meetings.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>
